@@ -2,29 +2,34 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Torrent;
+using Profile = Novolis.Avalonia.GraphicalProfile.GraphicalProfile;
 
 namespace Torrent;
 
 internal sealed class MainWindow : Window
 {
+    readonly TorrentSearchPanel _search;
     readonly TorrentSessionPanel _session = new();
     readonly TextBlock _subtitle;
 
-    public MainWindow()
+    public MainWindow(HttpClient httpClient)
     {
-        Title = "Novolis Torrent Lab";
-        Width = 960;
-        Height = 640;
-        MinWidth = 720;
-        MinHeight = 480;
-        Background = new SolidColorBrush(Color.Parse("#0E141B"));
+        ArgumentNullException.ThrowIfNull(httpClient);
+        _search = new TorrentSearchPanel(httpClient);
+        Profile.ApplyWindowChrome(this);
+        Title = "Novolis Torrent";
+        Width = 1180;
+        Height = 820;
+        MinWidth = 900;
+        MinHeight = 620;
 
         _subtitle = new TextBlock
         {
-            Text = "Tiny Core sample ready — Start to check local data, or Add torrent… for another file.",
+            Text = "Search through a configured Torznab indexer or manage a local torrent transfer.",
             FontSize = 12,
-            Opacity = 0.75,
+            Foreground = Profile.MutedBrush,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 0)
         };
@@ -39,9 +44,6 @@ internal sealed class MainWindow : Window
 
         var header = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#182230")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#2E3A4A")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(16, 12),
             Child = new Grid
             {
@@ -55,7 +57,7 @@ internal sealed class MainWindow : Window
                         {
                             new TextBlock
                             {
-                                Text = "Transfers",
+                                Text = "Novolis Torrent",
                                 FontSize = 18,
                                 FontWeight = FontWeight.SemiBold
                             },
@@ -66,6 +68,34 @@ internal sealed class MainWindow : Window
                 }
             }
         };
+        header.Classes.Add("ngp-card");
+        GraphicalProfileBinding.Bind(
+            header,
+            Border.BackgroundProperty,
+            Profile.SurfaceResourceKey);
+        GraphicalProfileBinding.Bind(
+            header,
+            Border.BorderBrushProperty,
+            Profile.BorderResourceKey);
+        header.BorderThickness = new Thickness(0, 0, 0, 1);
+
+        var tabs = new TabControl
+        {
+            Margin = new Thickness(12, 0, 12, 12),
+            Items =
+            {
+                new TabItem
+                {
+                    Header = "Search",
+                    Content = _search,
+                },
+                new TabItem
+                {
+                    Header = "Transfers",
+                    Content = _session,
+                },
+            },
+        };
 
         Content = new DockPanel
         {
@@ -73,11 +103,15 @@ internal sealed class MainWindow : Window
             Children =
             {
                 DockTop(header),
-                _session
+                tabs,
             }
         };
 
-        Closed += (_, _) => _session.Dispose();
+        Closed += (_, _) =>
+        {
+            _search.Dispose();
+            _session.Dispose();
+        };
         TryLoadSample(quiet: true);
     }
 
@@ -96,13 +130,13 @@ internal sealed class MainWindow : Window
             if (!File.Exists(path)) continue;
             if (_session.TryLoadTorrent(path))
             {
-                _subtitle.Text = $"Sample loaded · {Path.GetFileName(path)} — press Start to begin.";
+                _subtitle.Text = $"Sample loaded · {Path.GetFileName(path)} — open Transfers and press Start to begin.";
                 return;
             }
         }
 
         if (!quiet)
-            _subtitle.Text = "Sample torrent not found. Run with --smoke once, or Add torrent…";
+            _subtitle.Text = "Sample torrent not found. Add a .torrent from the Transfers tab.";
     }
 
     static Control DockTop(Control control)

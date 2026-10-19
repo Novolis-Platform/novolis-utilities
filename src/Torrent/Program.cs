@@ -21,7 +21,14 @@ internal static class Program
         }
 
         ApplicationHost = Host.CreateDefaultBuilder(args)
-            .ConfigureServices(services => services.AddTransient<MainWindow>())
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton(new HttpClient
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                });
+                services.AddTransient<MainWindow>();
+            })
             .Build();
 
         ApplicationHost.Start();
@@ -38,7 +45,6 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
             .LogToTrace();
 }
 

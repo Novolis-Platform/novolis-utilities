@@ -12,9 +12,9 @@ internal static class LocalTransferSmoke
         var torrentPath = Path.Combine(samplesDir, "Core-current.iso.torrent");
         if (!File.Exists(iso))
         {
-            Console.Error.WriteLine($"Missing ISO: {iso}");
-            Console.Error.WriteLine("Download: http://tinycorelinux.net/15.x/x86/release/Core-current.iso");
-            return 2;
+            Directory.CreateDirectory(samplesDir);
+            CreateLocalFixture(iso);
+            Console.WriteLine($"Generated local smoke fixture: {iso}");
         }
 
         Console.WriteLine($"Creating torrent from {iso} ({new FileInfo(iso).Length} bytes)…");
@@ -91,6 +91,23 @@ internal static class LocalTransferSmoke
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private static void CreateLocalFixture(string path)
+    {
+        const int length = 2 * 1024 * 1024;
+        var buffer = new byte[64 * 1024];
+        using var stream = File.Create(path);
+        var written = 0;
+        while (written < length)
+        {
+            for (var index = 0; index < buffer.Length; index++)
+                buffer[index] = (byte)((written + index) * 31 % 251);
+
+            var count = Math.Min(buffer.Length, length - written);
+            stream.Write(buffer, 0, count);
+            written += count;
         }
     }
 }
