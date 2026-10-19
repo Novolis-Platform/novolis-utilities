@@ -16,6 +16,17 @@ jobs:
       package_version: ${{ steps.version.outputs.package-version }}
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout governance build targets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gov = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'novolis-governance'
+          if (-not (Test-Path (Join-Path $gov 'build/Novolis.Version.targets'))) {
+            git clone --depth 1 --branch main `
+              "https://github.com/$env:GITHUB_REPOSITORY_OWNER/novolis-governance.git" $gov
+          }
+        env:
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
       - uses: Novolis-Platform/novolis-workflows/actions/setup-dotnet@main
         with:
           dotnet-version: 10.0.x
