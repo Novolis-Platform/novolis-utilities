@@ -29,6 +29,8 @@
     <LibraryReference Include="Novolis.Avalonia.Layout" />
     <LibraryReference Include="Novolis.Avalonia.Studio" />
     <LibraryReference Include="Novolis.Avalonia.Voice" />
+    <LibraryReference Include="Novolis.Avalonia.Agent" />
+    <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
   </ItemGroup>
 </Project>
 
