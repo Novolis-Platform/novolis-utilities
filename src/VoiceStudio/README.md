@@ -2,7 +2,7 @@
 
 Export-only v1: tweak voice archetypes and ATC delivery, preview with Sherpa Piper, copy C# for [`VoiceArchetypeCatalog`](https://github.com/Novolis-Platform/novolis-audio) and app delivery types.
 
-Uses `Novolis.Audio.Voice.Design` and `Novolis.Avalonia.Voice` from GitHub Packages (`2026.1.*`).
+Uses `Novolis.Audio.Voice.Design` and `Novolis.Avalonia.Voice` from GitHub Packages (`2027.0.*`).
 
 ## Run
 
