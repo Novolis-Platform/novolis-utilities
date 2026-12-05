@@ -61,57 +61,7 @@ internal static class Program
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var utility in manifest.Utilities)
-        {
-            if (!keys.Add(utility.Key))
-                errors.Add($"Duplicate utility key: {utility.Key}");
-            if (utility.Ship.Count == 0)
-                errors.Add($"{utility.Key}: ship must declare windows-zip");
-            if (utility.Ship.Any(channel => !string.Equals(channel, "windows-zip", StringComparison.OrdinalIgnoreCase)))
-                errors.Add($"{utility.Key}: only windows-zip is allowed in phase one");
-            if (utility.ChangedPathGlobs.Count == 0)
-                errors.Add($"{utility.Key}: changedPathGlobs must not be empty");
-
-            var projectPath = Resolve(repo, utility.Project);
-            if (!File.Exists(projectPath))
-            {
-                errors.Add($"{utility.Key}: project does not exist: {utility.Project}");
-                continue;
-            }
-
-            var xml = XDocument.Load(projectPath);
-            var properties = xml.Descendants("PropertyGroup")
-                .Elements()
-                .ToDictionary(
-                    element => element.Name.LocalName,
-                    element => element.Value.Trim(),
-                    StringComparer.OrdinalIgnoreCase);
-
-            if (!string.Equals(properties.GetValueOrDefault("OutputType"), "Exe", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"{utility.Key}: host must set OutputType=Exe");
-            if (!string.Equals(properties.GetValueOrDefault("IsPackable"), "false", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"{utility.Key}: host must explicitly set IsPackable=false");
-            if (string.Equals(properties.GetValueOrDefault("PackAsTool"), "true", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"{utility.Key}: PackAsTool is forbidden");
-
-            var projectText = File.ReadAllText(projectPath);
-            if (projectText.Contains("Novolis.Dogfooding.", StringComparison.OrdinalIgnoreCase)
-                || projectText.Contains("Novolis.Lab.Shared", StringComparison.OrdinalIgnoreCase))
-            {
-                errors.Add($"{utility.Key}: lab/shared project references must be removed before graduation");
-            }
-
-            if (!string.IsNullOrWhiteSpace(utility.Solution)
-                && !File.Exists(Resolve(repo, utility.Solution)))
-            {
-                errors.Add($"{utility.Key}: solution does not exist: {utility.Solution}");
-            }
-
-            foreach (var test in utility.Tests)
-            {
-                if (!File.Exists(Resolve(repo, test)))
-                    errors.Add($"{utility.Key}: test project does not exist: {test}");
-            }
-        }
+            ValidateUtility(repo, utility, keys, errors);
 
         if (errors.Count > 0)
         {
@@ -124,6 +74,71 @@ internal static class Program
         return 0;
     }
 
+    private static void ValidateUtility(
+        string repo,
+        UtilityEntry utility,
+        HashSet<string> keys,
+        List<string> errors)
+    {
+        if (!keys.Add(utility.Key))
+            errors.Add($"Duplicate utility key: {utility.Key}");
+        if (utility.Ship.Count == 0)
+            errors.Add($"{utility.Key}: ship must declare windows-zip");
+        if (utility.Ship.Any(channel => !string.Equals(channel, "windows-zip", StringComparison.OrdinalIgnoreCase)))
+            errors.Add($"{utility.Key}: only windows-zip is allowed in phase one");
+        if (utility.ChangedPathGlobs.Count == 0)
+            errors.Add($"{utility.Key}: changedPathGlobs must not be empty");
+
+        var projectPath = Resolve(repo, utility.Project);
+        if (!File.Exists(projectPath))
+        {
+            errors.Add($"{utility.Key}: project does not exist: {utility.Project}");
+            return;
+        }
+
+        ValidateProject(utility, projectPath, errors);
+        if (!string.IsNullOrWhiteSpace(utility.Solution)
+            && !File.Exists(Resolve(repo, utility.Solution)))
+        {
+            errors.Add($"{utility.Key}: solution does not exist: {utility.Solution}");
+        }
+
+        foreach (var test in utility.Tests)
+        {
+            if (!File.Exists(Resolve(repo, test)))
+                errors.Add($"{utility.Key}: test project does not exist: {test}");
+        }
+    }
+
+    private static void ValidateProject(UtilityEntry utility, string projectPath, List<string> errors)
+    {
+        var properties = ReadProperties(projectPath);
+        if (!string.Equals(properties.GetValueOrDefault("OutputType"), "Exe", StringComparison.OrdinalIgnoreCase))
+            errors.Add($"{utility.Key}: host must set OutputType=Exe");
+        if (!string.Equals(properties.GetValueOrDefault("IsPackable"), "false", StringComparison.OrdinalIgnoreCase))
+            errors.Add($"{utility.Key}: host must explicitly set IsPackable=false");
+        if (string.Equals(properties.GetValueOrDefault("PackAsTool"), "true", StringComparison.OrdinalIgnoreCase))
+            errors.Add($"{utility.Key}: PackAsTool is forbidden");
+
+        var projectText = File.ReadAllText(projectPath);
+        if (projectText.Contains("Novolis.Dogfooding.", StringComparison.OrdinalIgnoreCase)
+            || projectText.Contains("Novolis.Lab.Shared", StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"{utility.Key}: lab/shared project references must be removed before graduation");
+        }
+    }
+
+    private static Dictionary<string, string> ReadProperties(string projectPath)
+    {
+        var xml = XDocument.Load(projectPath);
+        return xml.Descendants("PropertyGroup")
+            .Elements()
+            .ToDictionary(
+                element => element.Name.LocalName,
+                element => element.Value.Trim(),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
     private static int List(UtilityManifest manifest)
     {
         foreach (var utility in manifest.Utilities.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase))
@@ -134,39 +149,48 @@ internal static class Program
     private static int GenerateSolutions(UtilityManifest manifest, string repo)
     {
         foreach (var utility in manifest.Utilities)
-        {
-            var solution = utility.Solution;
-            if (string.IsNullOrWhiteSpace(solution))
-            {
-                solution = $"src/{utility.Key}/{utility.Key}.slnx";
-                utility.Solution = solution;
-            }
-
-            var solutionPath = Resolve(repo, solution);
-            Directory.CreateDirectory(Path.GetDirectoryName(solutionPath)!);
-            var solutionDirectory = Path.GetDirectoryName(solutionPath)!;
-            var lines = new List<string>
-            {
-                "<Solution>",
-                "  <Folder Name=\"/src/\">",
-                $"    <Project Path=\"{RelativeProject(solutionDirectory, Resolve(repo, utility.Project))}\" />",
-                "  </Folder>",
-            };
-
-            if (utility.Tests.Count > 0)
-            {
-                lines.Add("  <Folder Name=\"/tests/\">");
-                foreach (var test in utility.Tests)
-                    lines.Add($"    <Project Path=\"{RelativeProject(solutionDirectory, Resolve(repo, test))}\" />");
-                lines.Add("  </Folder>");
-            }
-
-            lines.Add("</Solution>");
-            File.WriteAllText(solutionPath, string.Join(Environment.NewLine, lines) + Environment.NewLine);
-            Console.WriteLine(solutionPath);
-        }
+            WriteSolution(repo, utility);
 
         return 0;
+    }
+
+    private static void WriteSolution(string repo, UtilityEntry utility)
+    {
+        var solution = utility.Solution;
+        if (string.IsNullOrWhiteSpace(solution))
+        {
+            solution = $"src/{utility.Key}/{utility.Key}.slnx";
+            utility.Solution = solution;
+        }
+
+        var solutionPath = Resolve(repo, solution);
+        Directory.CreateDirectory(Path.GetDirectoryName(solutionPath)!);
+        var lines = SolutionLines(repo, utility, Path.GetDirectoryName(solutionPath)!);
+        File.WriteAllText(solutionPath, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+        Console.WriteLine(solutionPath);
+    }
+
+    private static List<string> SolutionLines(string repo, UtilityEntry utility, string solutionDirectory)
+    {
+        var lines = new List<string>
+        {
+            "<Solution>",
+            "  <Folder Name=\"/src/\">",
+            $"    <Project Path=\"{RelativeProject(solutionDirectory, Resolve(repo, utility.Project))}\" />",
+            "  </Folder>",
+        };
+        if (utility.Tests.Count == 0)
+        {
+            lines.Add("</Solution>");
+            return lines;
+        }
+
+        lines.Add("  <Folder Name=\"/tests/\">");
+        foreach (var test in utility.Tests)
+            lines.Add($"    <Project Path=\"{RelativeProject(solutionDirectory, Resolve(repo, test))}\" />");
+        lines.Add("  </Folder>");
+        lines.Add("</Solution>");
+        return lines;
     }
 
     private static int EmitCiMatrix(UtilityManifest manifest, IReadOnlyList<string> changedFiles)

@@ -17,28 +17,42 @@ internal static class UtilityPublishCommand
 
     internal static int Publish(Program.UtilityManifest manifest, string repoRoot, string[] args)
     {
-        var utilityKey = GetRequiredOption(args, "--utility");
         var packageVersion = GetRequiredOption(args, "--version");
-
-        var utility = manifest.Utilities.FirstOrDefault(u => u.Key.Equals(utilityKey, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException($"Unknown utility key: {utilityKey}");
-
-        if (!utility.Ship.Any(channel => channel.Equals("windows-zip", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException($"Utility '{utility.Key}' does not declare the windows-zip channel.");
-
+        var utility = RequireUtility(manifest, GetRequiredOption(args, "--utility"));
         var projectPath = Resolve(repoRoot, utility.Project);
         if (!File.Exists(projectPath))
             throw new InvalidOperationException($"Utility project does not exist: {utility.Project}");
 
         var artifactRoot = Path.Combine(repoRoot, "artifacts", utility.Key);
-        var publishRoot = Path.Combine(artifactRoot, "publish");
         var zipPath = Path.Combine(artifactRoot, $"{utility.Key}-{packageVersion}-win-x64.zip");
+        PublishProject(repoRoot, utility.Key, packageVersion, projectPath, artifactRoot);
+        WriteZip(artifactRoot, zipPath);
+        WriteChecksum(artifactRoot, zipPath);
+        Console.WriteLine(JsonSerializer.Serialize(new PublishResult { ZipPath = zipPath }, ResultJsonOptions));
+        return 0;
+    }
 
+    private static Program.UtilityEntry RequireUtility(Program.UtilityManifest manifest, string utilityKey)
+    {
+        var utility = manifest.Utilities.FirstOrDefault(u => u.Key.Equals(utilityKey, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"Unknown utility key: {utilityKey}");
+        if (!utility.Ship.Any(channel => channel.Equals("windows-zip", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"Utility '{utility.Key}' does not declare the windows-zip channel.");
+        return utility;
+    }
+
+    private static void PublishProject(
+        string repoRoot,
+        string utilityKey,
+        string packageVersion,
+        string projectPath,
+        string artifactRoot)
+    {
+        var publishRoot = Path.Combine(artifactRoot, "publish");
         if (Directory.Exists(artifactRoot))
             Directory.Delete(artifactRoot, recursive: true);
         Directory.CreateDirectory(publishRoot);
 
-        var nugetConfig = Path.Combine(repoRoot, "nuget.config");
         var arguments = new List<string>
         {
             "publish", projectPath,
@@ -47,28 +61,35 @@ internal static class UtilityPublishCommand
             "--self-contained", "true",
             "--output", publishRoot,
         };
+        var nugetConfig = Path.Combine(repoRoot, "nuget.config");
         if (File.Exists(nugetConfig))
         {
             arguments.Add("--configfile");
             arguments.Add(nugetConfig);
         }
 
-        Console.Error.WriteLine($"Publishing utility {utility.Key} {packageVersion} (win-x64)...");
+        Console.Error.WriteLine($"Publishing utility {utilityKey} {packageVersion} (win-x64)...");
         ProcessRunner.Run("dotnet", repoRoot, arguments);
+    }
 
+    private static void WriteZip(string artifactRoot, string zipPath)
+    {
+        var publishRoot = Path.Combine(artifactRoot, "publish");
         if (File.Exists(zipPath))
             File.Delete(zipPath);
         ZipFile.CreateFromDirectory(publishRoot, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
         Directory.Delete(publishRoot, recursive: true);
         Console.Error.WriteLine($"Utility zip: {zipPath}");
+    }
 
+    private static void WriteChecksum(string artifactRoot, string zipPath)
+    {
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
         var checksumsPath = Path.Combine(artifactRoot, "SHA256SUMS.txt");
-        File.WriteAllText(checksumsPath, $"{hash}  {Path.GetFileName(zipPath)}{Environment.NewLine}", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-
-        var result = new PublishResult { ZipPath = zipPath };
-        Console.WriteLine(JsonSerializer.Serialize(result, ResultJsonOptions));
-        return 0;
+        File.WriteAllText(
+            checksumsPath,
+            $"{hash}  {Path.GetFileName(zipPath)}{Environment.NewLine}",
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     private static string Resolve(string repo, string relative) =>
